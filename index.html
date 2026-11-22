@@ -7,11 +7,14 @@
 <title>カード読み取り</title>
 <style>
   body { margin: 0; font-family: -apple-system, sans-serif; background: #111; color: #eee; }
-  #wrap { position: relative; width: 100%; background: #000; min-height: 40vh; }
-  video { width: 100%; display: block; }
-  #guide { position: absolute; left: 8%; right: 8%; top: 55%; height: 22%;
+  /* Ver.4: 映像は低めの帯にして、結果が下に見えるようにする */
+  #wrap { position: relative; width: 100%; height: 30vh; background: #000; overflow: hidden; }
+  video, #still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  #still { display: none; }
+  /* 左下の「M6a 142/103」を入れる枠（ここだけを切り取って読む） */
+  #guide { position: absolute; left: 20%; width: 60%; top: 30%; height: 40%;
            border: 3px solid #4cf; border-radius: 6px; pointer-events: none; }
-  #guide span { position: absolute; top: -1.6em; left: 0; font-size: 13px; color: #4cf; }
+  #guide span { position: absolute; top: -1.5em; left: 0; font-size: 12px; color: #4cf; white-space: nowrap; }
   .bar { padding: 12px; display: flex; gap: 8px; }
   button { flex: 1; font-size: 18px; padding: 14px; border: 0; border-radius: 10px; background: #2a7; color: #fff; }
   button:disabled { background: #555; }
@@ -34,13 +37,15 @@
 </style>
 </head>
 <body>
-<!-- カード読み取り（外置き版）Ver.3 2026/11/23 くろちゃん作成
+<!-- カード読み取り（外置き版）Ver.4 2026/11/23 くろちゃん作成
+     Ver.4: 映像を低い帯に／枠を小さく／押したあと約0.5秒で4コマ撮って一番くっきりした1枚を使う
      Ver.3: 表示する項目はApps Script側の SHOW で決める（このページは触らなくていい）
      このファイルには、アプリのURL・合言葉・データは入っていない。
      URLと合言葉は、このiPhoneのブラウザの中（localStorage）にだけ保存する。 -->
 <div id="wrap">
   <video id="v" autoplay playsinline muted></video>
-  <div id="guide"><span>カード番号をこの枠に</span></div>
+  <img id="still" alt="">
+  <div id="guide"><span>左下の「M6a 142/103」をこの枠に</span></div>
 </div>
 <div class="bar">
   <button id="start">カメラ開始</button>
@@ -123,23 +128,57 @@ $('start').onclick = async () => {
     v.srcObject = s;
     await v.play();
     $('shot').disabled = false;
-    st.textContent = '○カメラOK。番号を枠に合わせて「読み取る」（映像をタップでもOK）';
+    st.textContent = '○カメラOK。左下の番号を枠に合わせて「読み取る」（映像をタップでもOK）';
   } catch (e) {
     st.textContent = '×カメラを開けなかった: ' + e.name + ' / ' + e.message;
   }
 };
 
-function grab() {
+// 画面の枠（#guide）が、映像のどこに当たるかを計算して切り取る
+function cropRect() {
   const W = v.videoWidth, H = v.videoHeight;
-  const sx = W * 0.08, sw = W * 0.84, sy = H * 0.55, sh = H * 0.22;
+  const box = $('wrap').getBoundingClientRect(), g = $('guide').getBoundingClientRect();
+  const s = Math.max(box.width / W, box.height / H);         // object-fit: cover の倍率
+  const ox = (W * s - box.width) / 2, oy = (H * s - box.height) / 2;
+  return { sx: (g.left - box.left + ox) / s, sy: (g.top - box.top + oy) / s,
+           sw: g.width / s, sh: g.height / s };
+}
+function grabCanvas(r) {
   const c = document.createElement('canvas');
-  const scale = Math.min(1, 1600 / sw);
-  c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
-  c.getContext('2d').drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.9);
+  const scale = Math.min(3, 1400 / r.sw);                     // 小さい文字は拡大して読みやすく
+  c.width = Math.round(r.sw * scale); c.height = Math.round(r.sh * scale);
+  const x = c.getContext('2d');
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(v, r.sx, r.sy, r.sw, r.sh, 0, 0, c.width, c.height);
+  return c;
+}
+// くっきり度（となりの画素との差の合計。ブレていると小さくなる）
+function sharpness(c) {
+  const w = 200, h = Math.max(1, Math.round(c.height * 200 / c.width));
+  const t = document.createElement('canvas'); t.width = w; t.height = h;
+  const x = t.getContext('2d'); x.drawImage(c, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data; let sum = 0;
+  for (let y = 0; y < h; y++) for (let i = 1; i < w; i++) {
+    const p = (y * w + i) * 4, q = p - 4;
+    sum += Math.abs((d[p] + d[p + 1] + d[p + 2]) - (d[q] + d[q + 1] + d[q + 2]));
+  }
+  return sum;
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+// 押した時の手ブレを避けるため、少し待ってから4コマ撮り、一番くっきりした1枚を使う
+async function grab() {
+  const r = cropRect();
+  await wait(150);
+  let best = null, bestS = -1;
+  for (let i = 0; i < 4; i++) {
+    const c = grabCanvas(r), sc = sharpness(c);
+    if (sc > bestS) { best = c; bestS = sc; }
+    if (i < 3) await wait(100);
+  }
+  return best.toDataURL('image/jpeg', 0.92);
 }
 
-let busy = false;
+let busy = false, grabbing = false;
 async function run(a, d) {
   if (busy) return;
   busy = true; $('shot').disabled = true;
@@ -149,8 +188,23 @@ async function run(a, d) {
   busy = false; $('shot').disabled = !v.srcObject;
 }
 
-$('shot').onclick = () => { if (!v.srcObject) return; const u = grab(); $('pv').src = u; run('read', u); };
-$('wrap').onclick = () => { if (v.srcObject && !busy) $('shot').onclick(); };
+$('shot').onclick = async () => {
+  if (!v.srcObject || busy || grabbing) return;
+  grabbing = true;
+  st.textContent = '撮影中…そのまま0.5秒だけ動かさないでね';
+  $('shot').disabled = true;
+  // 撮る瞬間の映像を止めて見せる（何を撮ったか分かるように）
+  const full = document.createElement('canvas');
+  full.width = v.videoWidth; full.height = v.videoHeight;
+  full.getContext('2d').drawImage(v, 0, 0);
+  const u = await grab();
+  grabbing = false;
+  $('still').src = full.toDataURL('image/jpeg', 0.7); $('still').style.display = 'block';
+  $('pv').src = u;
+  await run('read', u);
+  $('still').style.display = 'none';
+};
+$('wrap').onclick = () => { if (v.srcObject && !busy && !grabbing) $('shot').onclick(); };
 $('go').onclick = () => { if ($('q').value.trim()) run('search', $('q').value); };
 
 function show(r) {
