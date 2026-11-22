@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>カード読み取り</title>
+<style>
+  body { margin: 0; font-family: -apple-system, sans-serif; background: #111; color: #eee; }
+  #wrap { position: relative; width: 100%; background: #000; min-height: 40vh; }
+  video { width: 100%; display: block; }
+  #guide { position: absolute; left: 8%; right: 8%; top: 55%; height: 22%;
+           border: 3px solid #4cf; border-radius: 6px; pointer-events: none; }
+  #guide span { position: absolute; top: -1.6em; left: 0; font-size: 13px; color: #4cf; }
+  .bar { padding: 12px; display: flex; gap: 8px; }
+  button { flex: 1; font-size: 18px; padding: 14px; border: 0; border-radius: 10px; background: #2a7; color: #fff; }
+  button:disabled { background: #555; }
+  #st { padding: 0 12px; font-size: 15px; min-height: 1.4em; }
+  #key { padding: 4px 12px; font-size: 15px; color: #aaa; }
+  .card { margin: 8px 12px; padding: 12px; background: #222; border-radius: 10px; }
+  .nm { font-size: 15px; margin-bottom: 8px; }
+  .vals { display: flex; gap: 8px; }
+  .v { flex: 1; text-align: center; background: #333; border-radius: 8px; padding: 8px 4px; }
+  .v b { display: block; font-size: 24px; color: #ff6; }
+  .v small { font-size: 12px; color: #aaa; }
+  .row { padding: 0 12px 12px; display: flex; gap: 8px; }
+  .row input { flex: 2; font-size: 16px; padding: 10px; border-radius: 8px; border: 0; min-width: 0; }
+  .row button { flex: 1; font-size: 16px; padding: 10px; background: #46a; }
+  details { margin: 8px 12px; color: #888; font-size: 12px; }
+  details input { width: 100%; box-sizing: border-box; font-size: 14px; padding: 8px; margin: 4px 0; border-radius: 6px; border: 0; }
+  details button { font-size: 14px; padding: 8px; margin-top: 4px; background: #555; }
+  pre { white-space: pre-wrap; }
+  img { width: 100%; }
+</style>
+</head>
+<body>
+<!-- カード読み取り（外置き版）2026/11/23 くろちゃん作成
+     このファイルには、アプリのURL・合言葉・データは入っていない。
+     URLと合言葉は、このiPhoneのブラウザの中（localStorage）にだけ保存する。 -->
+<div id="wrap">
+  <video id="v" autoplay playsinline muted></video>
+  <div id="guide"><span>カード番号をこの枠に</span></div>
+</div>
+<div class="bar">
+  <button id="start">カメラ開始</button>
+  <button id="shot" disabled>読み取る</button>
+</div>
+<div id="st"></div>
+<div id="key"></div>
+<div id="res"></div>
+<div class="row">
+  <input id="q" placeholder="手入力: M6a 142/103">
+  <button id="go">探す</button>
+</div>
+<details id="setBox"><summary>設定（アプリのURLと合言葉）</summary>
+  <input id="cfgU" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+  <input id="cfgK" placeholder="合言葉" autocomplete="off">
+  <div class="bar" style="padding:0">
+    <button id="save">保存して接続テスト</button>
+    <button id="clear">消す</button>
+  </div>
+</details>
+<details><summary>読み取った文字（確認用）</summary><img id="pv" alt=""><pre id="raw"></pre></details>
+
+<script>
+const $ = id => document.getElementById(id);
+const v = $('v'), st = $('st');
+const LS = 'kuro_card_cfg';
+
+// ---- 設定（URLと合言葉）: このブラウザの中だけに保存 ----
+function getCfg() { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) { return {}; } }
+function setCfg(c) { try { localStorage.setItem(LS, JSON.stringify(c)); } catch (e) {} }
+// 「…/#u=URL&k=合言葉」で開いた時は、それを保存してアドレス欄から消す
+(function () {
+  if (location.hash.length > 1) {
+    const p = new URLSearchParams(location.hash.slice(1));
+    if (p.get('u') && p.get('k')) setCfg({ u: p.get('u'), k: p.get('k') });
+    history.replaceState(null, '', location.pathname);
+  }
+  const c = getCfg();
+  $('cfgU').value = c.u || ''; $('cfgK').value = c.k || '';
+  if (!c.u || !c.k) { $('setBox').open = true; st.textContent = '最初に「設定」にアプリのURLと合言葉を入れてね'; }
+  else st.textContent = '「カメラ開始」を押してね';
+})();
+
+$('save').onclick = async () => {
+  setCfg({ u: $('cfgU').value.trim(), k: $('cfgK').value.trim() });
+  st.textContent = '接続テスト中…';
+  try {
+    const r = await call('ping', '');
+    st.textContent = '○接続OK（調査表 ' + r.rows + '行）';
+    $('setBox').open = false;
+  } catch (e) { st.textContent = '×接続できない: ' + e.message; }
+};
+$('clear').onclick = () => { setCfg({}); $('cfgU').value = ''; $('cfgK').value = ''; st.textContent = '設定を消したよ'; };
+
+// ---- Apps Script を呼ぶ ----
+async function call(a, d) {
+  const c = getCfg();
+  if (!c.u || !c.k) throw new Error('設定が空っぽ');
+  const r = await fetch(c.u, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // こうすると事前確認なしで送れる
+    body: JSON.stringify({ k: c.k, a: a, d: d }),
+    redirect: 'follow'
+  });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || '不明なエラー');
+  return j;
+}
+
+// ---- カメラ（ページの中の映像なのでシャッター音は鳴らない） ----
+$('start').onclick = async () => {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    st.textContent = '×このブラウザではカメラが使えない'; return;
+  }
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false
+    });
+    v.srcObject = s;
+    await v.play();
+    $('shot').disabled = false;
+    st.textContent = '○カメラOK。番号を枠に合わせて「読み取る」（映像をタップでもOK）';
+  } catch (e) {
+    st.textContent = '×カメラを開けなかった: ' + e.name + ' / ' + e.message;
+  }
+};
+
+function grab() {
+  const W = v.videoWidth, H = v.videoHeight;
+  const sx = W * 0.08, sw = W * 0.84, sy = H * 0.55, sh = H * 0.22;
+  const c = document.createElement('canvas');
+  const scale = Math.min(1, 1600 / sw);
+  c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
+  c.getContext('2d').drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.9);
+}
+
+let busy = false;
+async function run(a, d) {
+  if (busy) return;
+  busy = true; $('shot').disabled = true;
+  st.textContent = '探し中…'; $('key').textContent = ''; $('res').innerHTML = '';
+  try { show(await call(a, d)); }
+  catch (e) { st.textContent = '×エラー: ' + e.message; }
+  busy = false; $('shot').disabled = !v.srcObject;
+}
+
+$('shot').onclick = () => { if (!v.srcObject) return; const u = grab(); $('pv').src = u; run('read', u); };
+$('wrap').onclick = () => { if (v.srcObject && !busy) $('shot').onclick(); };
+$('go').onclick = () => { if ($('q').value.trim()) run('search', $('q').value); };
+
+function show(r) {
+  $('raw').textContent = r.text || '（文字なし）';
+  $('key').textContent = '読めた番号: ' + (r.key.set || '（略称?）') + ' ' + (r.key.num || '（番号読めず）');
+  st.textContent = (r.ms ? (r.ms / 1000).toFixed(1) + '秒 ／ ' : '') +
+    (r.hits.length === 0 ? '見つからなかった' : r.hits.length === 1 ? '1件' : r.hits.length + '件の候補');
+  $('res').innerHTML = r.hits.map(h => `
+    <div class="card">
+      <div class="nm">${esc(h.name)} <small style="color:#888">No.${esc(h.no)}</small></div>
+      <div class="vals">
+        <div class="v"><small>差額(T)</small><b>${yen(h.t)}</b></div>
+        <div class="v"><small>評価(W)</small><b>${esc(h.w || '-')}</b></div>
+        <div class="v"><small>GEM RATE</small><b>${pct(h.gem)}</b></div>
+      </div>
+    </div>`).join('');
+}
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function yen(x) { return (x === '' || x == null || isNaN(x)) ? '-' : '¥' + Math.round(Number(x)).toLocaleString(); }
+function pct(x) {
+  if (x === '' || x == null || isNaN(x)) return '-';
+  const n = Number(x);
+  return (n <= 1 ? n * 100 : n).toFixed(1) + '%';
+}
+</script>
+</body>
+</html>
