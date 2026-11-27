@@ -7,9 +7,14 @@
 <title>カード読み取り</title>
 <style>
   body { margin: 0; font-family: -apple-system, sans-serif; background: #111; color: #eee; }
-  /* Ver.4: 映像は低めの帯にして、結果が下に見えるようにする */
-  #wrap { position: relative; width: 100%; height: 30vh; background: #000; overflow: hidden; }
-  video, #still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* Ver.5: 映像の帯の高さは「大きさ」ボタンで変えられる（--h）。ズームは --z（画面の上で拡大） */
+  #wrap { position: relative; width: 100%; height: var(--h, 40vh); background: #000; overflow: hidden; }
+  video, #still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block;
+                  transform: scale(var(--z, 1)); transform-origin: 50% 50%; }
+  .tools { padding: 8px 12px 0; display: flex; gap: 6px; align-items: center; font-size: 13px; color: #aaa; }
+  .tools button { flex: 0 0 auto; font-size: 14px; padding: 7px 12px; background: #333; border-radius: 8px; }
+  .tools button.on { background: #4cf; color: #000; font-weight: bold; }
+  .tools .sp { flex: 1; }
   #still { display: none; }
   /* 左下の「M6a 142/103」を入れる枠（ここだけを切り取って読む） */
   #guide { position: absolute; left: 20%; width: 60%; top: 30%; height: 40%;
@@ -37,7 +42,9 @@
 </style>
 </head>
 <body>
-<!-- カード読み取り（外置き版）Ver.4 2026/11/23 くろちゃん作成
+<!-- カード読み取り（外置き版）Ver.5 2026/11/27 くろちゃん作成
+     Ver.5: ズーム（1倍・1.5倍・2倍・3倍）と映像の大きさ（小・中・大）ボタン。選んだものはこのブラウザに覚える
+            カメラ自体のズームが使えるiPhoneはそれを使い、使えないときは画面の上で拡大する
      Ver.4: 映像を低い帯に／枠を小さく／押したあと約0.5秒で4コマ撮って一番くっきりした1枚を使う
      Ver.3: 表示する項目はApps Script側の SHOW で決める（このページは触らなくていい）
      このファイルには、アプリのURL・合言葉・データは入っていない。
@@ -46,6 +53,10 @@
   <video id="v" autoplay playsinline muted></video>
   <img id="still" alt="">
   <div id="guide"><span>左下の「M6a 142/103」をこの枠に</span></div>
+</div>
+<div class="tools">ズーム
+  <button class="zb" data-z="1">1倍</button><button class="zb" data-z="1.5">1.5</button><button class="zb" data-z="2">2倍</button><button class="zb" data-z="3">3倍</button>
+  <span class="sp"></span><button id="hb">大きさ: 中</button>
 </div>
 <div class="bar">
   <button id="start">カメラ開始</button>
@@ -127,6 +138,7 @@ $('start').onclick = async () => {
     });
     v.srcObject = s;
     await v.play();
+    setZoom(view.z);                                            // 前に選んだズームにする
     $('shot').disabled = false;
     st.textContent = '○カメラOK。左下の番号を枠に合わせて「読み取る」（映像をタップでもOK）';
   } catch (e) {
@@ -134,11 +146,43 @@ $('start').onclick = async () => {
   }
 };
 
+// ---- ズームと映像の大きさ（Ver.5）: 選んだものはこのブラウザに覚える（URL・合言葉とは別） ----
+const VS = 'kuro_card_view', HS = [['小', '30vh'], ['中', '40vh'], ['大', '55vh']];
+let view = { z: 1, h: 1 };
+try { view = Object.assign(view, JSON.parse(localStorage.getItem(VS) || '{}')); } catch (e) {}
+let cssZ = 1;                                                 // 画面の上で拡大している倍率（カメラのズームなら1）
+function saveView() { try { localStorage.setItem(VS, JSON.stringify(view)); } catch (e) {} }
+function setHeight(i) {
+  view.h = i; saveView();
+  document.documentElement.style.setProperty('--h', HS[i][1]);
+  $('hb').textContent = '大きさ: ' + HS[i][0];
+}
+async function setZoom(z) {
+  view.z = z; saveView();
+  document.querySelectorAll('.zb').forEach(b => b.classList.toggle('on', Number(b.dataset.z) === z));
+  cssZ = z;
+  const t = v.srcObject && v.srcObject.getVideoTracks()[0];
+  const cap = t && t.getCapabilities ? t.getCapabilities() : {};
+  if (cap.zoom) {
+    if (cap.zoom.max >= z) {                                    // カメラ自体のズーム（画がきれい）
+      try { await t.applyConstraints({ advanced: [{ zoom: Math.max(cap.zoom.min, z) }] }); cssZ = 1; } catch (e) {}
+    } else {                                                    // カメラで足りない倍率は画面の上で（カメラは等倍に戻す）
+      try { await t.applyConstraints({ advanced: [{ zoom: cap.zoom.min }] }); } catch (e) {}
+    }
+  }
+  document.documentElement.style.setProperty('--z', cssZ);
+}
+document.querySelectorAll('.zb').forEach(b => b.onclick = () => setZoom(Number(b.dataset.z)));
+$('hb').onclick = () => setHeight((view.h + 1) % HS.length);
+setHeight(view.h in HS ? view.h : 1);
+document.querySelectorAll('.zb').forEach(b => b.classList.toggle('on', Number(b.dataset.z) === view.z));
+document.documentElement.style.setProperty('--z', view.z);
+
 // 画面の枠（#guide）が、映像のどこに当たるかを計算して切り取る
 function cropRect() {
   const W = v.videoWidth, H = v.videoHeight;
   const box = $('wrap').getBoundingClientRect(), g = $('guide').getBoundingClientRect();
-  const s = Math.max(box.width / W, box.height / H);         // object-fit: cover の倍率
+  const s = Math.max(box.width / W, box.height / H) * cssZ;   // object-fit: cover の倍率 × 画面の上の拡大
   const ox = (W * s - box.width) / 2, oy = (H * s - box.height) / 2;
   return { sx: (g.left - box.left + ox) / s, sy: (g.top - box.top + oy) / s,
            sw: g.width / s, sh: g.height / s };
