@@ -34,6 +34,10 @@
   .row { padding: 0 12px 12px; display: flex; gap: 8px; }
   .row input { flex: 2; font-size: 16px; padding: 10px; border-radius: 8px; border: 0; min-width: 0; }
   .row button { flex: 1; font-size: 16px; padding: 10px; background: #46a; }
+  /* Ver.6: スニダンの商品ページを開くボタンと調査日 */
+  a.sn { display: block; margin-top: 10px; padding: 11px; border-radius: 10px; background: #c33; color: #fff;
+         text-align: center; font-size: 16px; text-decoration: none; }
+  .day { margin-top: 6px; font-size: 12px; color: #888; }
   details { margin: 8px 12px; color: #888; font-size: 12px; }
   details input { width: 100%; box-sizing: border-box; font-size: 14px; padding: 8px; margin: 4px 0; border-radius: 6px; border: 0; }
   details button { font-size: 14px; padding: 8px; margin-top: 4px; background: #555; }
@@ -42,7 +46,9 @@
 </style>
 </head>
 <body>
-<!-- カード読み取り（外置き版）Ver.5 2026/11/27 くろちゃん作成
+<!-- カード読み取り（外置き版）Ver.6 2026/12/06 くろちゃん作成
+     Ver.6: 手入力の欄を「カメラ開始」の下へ。結果のカードに「スニダンで最新を見る」ボタン（調査表E列のURLを新しいタブで開く）と調査日（F列）
+            ※Apps Script 側も 12/06 版（結果に url・day を入れる）が必要。古い Apps Script だとボタンと調査日が出ないだけで、ほかは動く
      Ver.5: ズーム（1倍・1.5倍・2倍・3倍）と映像の大きさ（小・中・大）ボタン。選んだものはこのブラウザに覚える
             カメラ自体のズームが使えるiPhoneはそれを使い、使えないときは画面の上で拡大する
      Ver.4: 映像を低い帯に／枠を小さく／押したあと約0.5秒で4コマ撮って一番くっきりした1枚を使う
@@ -62,13 +68,13 @@
   <button id="start">カメラ開始</button>
   <button id="shot" disabled>読み取る</button>
 </div>
-<div id="st"></div>
-<div id="key"></div>
-<div id="res"></div>
 <div class="row">
   <input id="q" placeholder="手入力: M6a 142/103">
   <button id="go">探す</button>
 </div>
+<div id="st"></div>
+<div id="key"></div>
+<div id="res"></div>
 <details id="setBox"><summary>設定（アプリのURLと合言葉）</summary>
   <input id="cfgU" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
   <input id="cfgK" placeholder="合言葉" autocomplete="off">
@@ -265,10 +271,14 @@ function show(r) {
     <div class="card">
       <div class="nm">${esc(h.name)} <small style="color:#888">No.${esc(h.no)}</small></div>
       <div class="vals">${vals.map(x => `<div class="v"><small>${esc(x.label)}</small><b>${esc(x.text)}</b></div>`).join('')}</div>
+      ${snUrl(h.url) ? `<a class="sn" href="${esc(snUrl(h.url))}" target="_blank" rel="noopener noreferrer">スニダンで最新を見る ↗</a>` : ''}
+      ${h.day ? `<div class="day">調査日 ${esc(h.day)} の数字</div>` : ''}
     </div>`;
   }).join('');
 }
 
+// Ver.6: スニダンの商品ページ（https://snkrdunk.com/…）のURLだけボタンにする
+function snUrl(u) { u = String(u || '').trim(); return /^https:\/\/snkrdunk\.com\//.test(u) ? u : ''; }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function yen(x) { return (x === '' || x == null || isNaN(x)) ? '-' : '¥' + Math.round(Number(x)).toLocaleString(); }
 function pct(x) {
