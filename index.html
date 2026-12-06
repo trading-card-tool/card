@@ -61,6 +61,7 @@
 <!-- カード読み取り（外置き版）Ver.7 2026/12/06 くろちゃん作成
      Ver.7: 結果のカードに「利益計算」。購入価格・PSA10売値（空でOK）・鑑定レベル（最初はプライオリティ）→ 予定納期・鑑定費・送料+手数料2,750・
             コスト合計（購入＋鑑定費＋送料手数料）・利益（売値−合計）・利益率（利益÷購入価格）。鑑定レベルの表は Apps Script の CALC（無ければページの中の値）
+            開いたとき・見つからなかったときも、計算の欄だけのカードを出す
      Ver.6: 手入力の欄を「カメラ開始」の下へ。結果のカードに「スニダンで最新を見る」ボタン（調査表E列のURLを新しいタブで開く）と調査日（F列）
             ※Apps Script 側も 12/06 版（結果に url・day を入れる）が必要。古い Apps Script だとボタンと調査日が出ないだけで、ほかは動く
      Ver.5: ズーム（1倍・1.5倍・2倍・3倍）と映像の大きさ（小・中・大）ボタン。選んだものはこのブラウザに覚える
@@ -248,7 +249,7 @@ async function run(a, d) {
   busy = true; $('shot').disabled = true;
   st.textContent = '探し中…'; $('key').textContent = ''; $('res').innerHTML = '';
   try { show(await call(a, d)); }
-  catch (e) { st.textContent = '×エラー: ' + e.message; }
+  catch (e) { st.textContent = '×エラー: ' + e.message; calcAlone(); }
   busy = false; $('shot').disabled = !v.srcObject;
 }
 
@@ -290,6 +291,12 @@ function show(r) {
       ${calcHtml(r.calc)}
     </div>`;
   }).join('');
+  if (!r.hits.length) calcAlone(r.calc);   // 見つからなかったときも計算の欄だけは出す
+  document.querySelectorAll('#res .calc').forEach(calcRun);
+}
+// 読み取る前・見つからなかったときに出す、計算の欄だけのカード
+function calcAlone(c) {
+  $('res').innerHTML = `<div class="card">${calcHtml(c)}</div>`;
   document.querySelectorAll('#res .calc').forEach(calcRun);
 }
 
@@ -342,6 +349,7 @@ function calcRun(box) {
 }
 $('res').addEventListener('input', e => { const b = e.target.closest('.calc'); if (b) calcRun(b); });
 $('res').addEventListener('change', e => { const b = e.target.closest('.calc'); if (b) calcRun(b); });
+calcAlone();   // 開いたときから計算の欄を出す
 // 打ち終わったらカンマを付ける
 $('res').addEventListener('focusout', e => {
   if (!e.target.matches('.cA, .cB')) return;
