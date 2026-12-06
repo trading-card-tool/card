@@ -38,6 +38,18 @@
   a.sn { display: block; margin-top: 10px; padding: 11px; border-radius: 10px; background: #c33; color: #fff;
          text-align: center; font-size: 16px; text-decoration: none; }
   .day { margin-top: 6px; font-size: 12px; color: #888; }
+  /* Ver.7: 利益計算 */
+  .calc { margin-top: 12px; padding: 10px; background: #1a1a1a; border: 1px solid #444; border-radius: 10px; }
+  .calc .tt { font-size: 14px; margin-bottom: 4px; }
+  .cr { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; }
+  .cr .lb { flex: 0 0 92px; color: #aaa; font-size: 13px; white-space: nowrap; }
+  .cr input, .cr select { flex: 1; min-width: 0; font-size: 16px; padding: 8px; border-radius: 8px; border: 0; background: #fff; color: #111; }
+  .cr select.sm { font-size: 14px; padding: 6px 8px; }
+  .cr .out { flex: 1; min-width: 0; text-align: right; font-size: 15px; white-space: nowrap; }
+  .cr .out.sm { font-size: 13px; }
+  .cr .out.big { font-size: 20px; font-weight: bold; color: #ff6; }
+  .cr .out.big.minus { color: #f77; }
+  .calc hr { border: 0; border-top: 1px solid #333; margin: 8px 0; }
   details { margin: 8px 12px; color: #888; font-size: 12px; }
   details input { width: 100%; box-sizing: border-box; font-size: 14px; padding: 8px; margin: 4px 0; border-radius: 6px; border: 0; }
   details button { font-size: 14px; padding: 8px; margin-top: 4px; background: #555; }
@@ -46,7 +58,9 @@
 </style>
 </head>
 <body>
-<!-- カード読み取り（外置き版）Ver.6 2026/12/06 くろちゃん作成
+<!-- カード読み取り（外置き版）Ver.7 2026/12/06 くろちゃん作成
+     Ver.7: 結果のカードに「利益計算」。購入価格・PSA10売値（空でOK）・鑑定レベル（最初はプライオリティ）→ 予定納期・鑑定費・送料+手数料2,750・
+            コスト合計（購入＋鑑定費＋送料手数料）・利益（売値−合計）・利益率（利益÷購入価格）。鑑定レベルの表は Apps Script の CALC（無ければページの中の値）
      Ver.6: 手入力の欄を「カメラ開始」の下へ。結果のカードに「スニダンで最新を見る」ボタン（調査表E列のURLを新しいタブで開く）と調査日（F列）
             ※Apps Script 側も 12/06 版（結果に url・day を入れる）が必要。古い Apps Script だとボタンと調査日が出ないだけで、ほかは動く
      Ver.5: ズーム（1倍・1.5倍・2倍・3倍）と映像の大きさ（小・中・大）ボタン。選んだものはこのブラウザに覚える
@@ -273,9 +287,66 @@ function show(r) {
       <div class="vals">${vals.map(x => `<div class="v"><small>${esc(x.label)}</small><b>${esc(x.text)}</b></div>`).join('')}</div>
       ${snUrl(h.url) ? `<a class="sn" href="${esc(snUrl(h.url))}" target="_blank" rel="noopener noreferrer">スニダンで最新を見る ↗</a>` : ''}
       ${h.day ? `<div class="day">調査日 ${esc(h.day)} の数字</div>` : ''}
+      ${calcHtml(r.calc)}
     </div>`;
   }).join('');
+  document.querySelectorAll('#res .calc').forEach(calcRun);
 }
+
+// ---- Ver.7: 利益計算（鑑定レベルと送料+手数料は Apps Script の CALC から。古い Apps Script のときは下の値） ----
+const CALC_DEF = {
+  grades: [
+    { name: 'バリュー',       days: '100営業日(約5カ月)', fee: 4980 },
+    { name: 'スタンダード',   days: '80営業日(約4カ月)',  fee: 9980 },
+    { name: 'プライオリティ', days: '60営業日(約3カ月)',  fee: 11980, first: true },
+    { name: 'エクスプレス',   days: '25営業日(約5週間)',  fee: 29980 },
+  ],
+  cost: 2750,
+};
+let calcCfg = CALC_DEF;
+function calcHtml(c) {
+  if (c && Array.isArray(c.grades) && c.grades.length) calcCfg = c;
+  const g = calcCfg.grades;
+  let first = g.findIndex(x => x.first); if (first < 0) first = 0;
+  return `
+      <div class="calc">
+        <div class="tt">利益計算</div>
+        <div class="cr"><span class="lb">購入価格</span><input class="cA" inputmode="numeric" placeholder="円"></div>
+        <div class="cr"><span class="lb">PSA10売値</span><input class="cB" inputmode="numeric" placeholder="円"></div>
+        <div class="cr"><span class="lb">鑑定レベル</span><select class="cC sm">${g.map((x, i) =>
+          `<option value="${i}"${i === first ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+        <div class="cr"><span class="lb">予定納期</span><span class="out sm cD"></span></div>
+        <div class="cr"><span class="lb">鑑定費</span><span class="out cE"></span></div>
+        <div class="cr"><span class="lb">送料+手数料</span><span class="out cF"></span></div>
+        <hr>
+        <div class="cr"><span class="lb">コスト合計</span><span class="out cG"></span></div>
+        <div class="cr"><span class="lb">利益</span><span class="out big cH"></span></div>
+        <div class="cr"><span class="lb">利益率</span><span class="out big cI"></span></div>
+      </div>`;
+}
+function numIn(s) { s = String(s || '').replace(/[,，¥￥円\s]/g, ''); if (s === '') return null; const n = Number(s); return isFinite(n) ? n : null; }
+function calcRun(box) {
+  const q = c => box.querySelector(c);
+  const g = calcCfg.grades[Number(q('.cC').value)] || calcCfg.grades[0];
+  const a = numIn(q('.cA').value), b = numIn(q('.cB').value), fee = Number(g.fee) || 0, cost = Number(calcCfg.cost) || 0;
+  q('.cD').textContent = g.days || '-';
+  q('.cE').textContent = yen(fee);
+  q('.cF').textContent = yen(cost);
+  // 購入価格が空なら合計から下は「-」。売値だけ空なら利益と利益率が「-」
+  const G = a == null ? null : a + fee + cost, H = (G == null || b == null) ? null : b - G;
+  q('.cG').textContent = G == null ? '-' : yen(G);
+  q('.cH').textContent = H == null ? '-' : (H < 0 ? '-¥' + Math.round(-H).toLocaleString() : yen(H));
+  q('.cI').textContent = (H == null || !(a > 0)) ? '-' : (H / a * 100).toFixed(1) + '%';
+  q('.cH').classList.toggle('minus', H != null && H < 0);
+  q('.cI').classList.toggle('minus', H != null && H < 0);
+}
+$('res').addEventListener('input', e => { const b = e.target.closest('.calc'); if (b) calcRun(b); });
+$('res').addEventListener('change', e => { const b = e.target.closest('.calc'); if (b) calcRun(b); });
+// 打ち終わったらカンマを付ける
+$('res').addEventListener('focusout', e => {
+  if (!e.target.matches('.cA, .cB')) return;
+  const n = numIn(e.target.value); if (n != null) e.target.value = Math.round(n).toLocaleString();
+});
 
 // Ver.6: スニダンの商品ページ（https://snkrdunk.com/…）のURLだけボタンにする
 function snUrl(u) { u = String(u || '').trim(); return /^https:\/\/snkrdunk\.com\//.test(u) ? u : ''; }
