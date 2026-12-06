@@ -49,6 +49,16 @@
   .cr .out.sm { font-size: 13px; }
   .cr .out.big { font-size: 20px; font-weight: bold; color: #ff6; }
   .cr .out.big.minus { color: #f77; }
+  /* Ver.8: 名前で探したときの一覧 */
+  .list { margin: 8px 12px; background: #222; border-radius: 10px; overflow: hidden; }
+  .li { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #333; cursor: pointer; }
+  .li:last-child { border-bottom: 0; }
+  .li:active { background: #333; }
+  .li .n { flex: 1; min-width: 0; font-size: 14px; }
+  .li .n small { display: block; color: #888; font-size: 11px; margin-top: 2px; }
+  .li .p { font-size: 14px; color: #ff6; white-space: nowrap; text-align: right; }
+  .li .p small { display: block; color: #888; font-size: 11px; }
+  .back { color: #4cf; cursor: pointer; }
   .calc hr { border: 0; border-top: 1px solid #333; margin: 8px 0; }
   details { margin: 8px 12px; color: #888; font-size: 12px; }
   details input { width: 100%; box-sizing: border-box; font-size: 14px; padding: 8px; margin: 4px 0; border-radius: 6px; border: 0; }
@@ -58,7 +68,8 @@
 </style>
 </head>
 <body>
-<!-- カード読み取り（外置き版）Ver.7 2026/12/06 くろちゃん作成
+<!-- カード読み取り（外置き版）Ver.8 2026/12/06 くろちゃん作成
+     Ver.8: 手入力に名前を入れると名前で探す（Apps Script 側）。2件以上なら一覧（名前・パック・PSA10最安、最大10件）→ 押すと開く・「← 一覧に戻る」。Enter でも探す
      Ver.7: 結果のカードに「利益計算」。購入価格・PSA10売値（空でOK）・鑑定レベル（最初はプライオリティ）→ 予定納期・鑑定費・送料+手数料2,750・
             コスト合計（購入＋鑑定費＋送料手数料）・利益（売値−合計）・回収率（売値÷合計×100。12/06 利益率から変更）。鑑定レベルの表は Apps Script の CALC（無ければページの中の値）
             開いたとき・見つからなかったときも、計算の欄だけのカードを出す
@@ -84,7 +95,7 @@
   <button id="shot" disabled>読み取る</button>
 </div>
 <div class="row">
-  <input id="q" placeholder="手入力: M6a 142/103">
+  <input id="q" placeholder="M6a 142/103 か ルギア" enterkeyhint="search">
   <button id="go">探す</button>
 </div>
 <div id="st"></div>
@@ -272,28 +283,63 @@ $('shot').onclick = async () => {
 $('wrap').onclick = () => { if (v.srcObject && !busy && !grabbing) $('shot').onclick(); };
 $('go').onclick = () => { if ($('q').value.trim()) run('search', $('q').value); };
 
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('q').blur(); $('go').onclick(); } });
+
+let lastR = null;   // Ver.8: 名前で探した結果（一覧に戻る用）
 function show(r) {
+  lastR = r;
   $('raw').textContent = r.text || '（文字なし）';
-  $('key').textContent = '読めた番号: ' + (r.key.set || '（略称?）') + ' ' + (r.key.num || '（番号読めず）');
+  if (r.mode === 'name') {
+    $('key').textContent = '名前で探した: ' + r.text.trim();
+    if (r.hits.length > 1) { showList(); return; }
+  } else {
+    $('key').textContent = '読めた番号: ' + (r.key.set || '（略称?）') + ' ' + (r.key.num || '（番号読めず）');
+  }
   st.textContent = (r.ms ? (r.ms / 1000).toFixed(1) + '秒 ／ ' : '') +
     (r.hits.length === 0 ? '見つからなかった' : r.hits.length === 1 ? '1件' : r.hits.length + '件の候補');
-  $('res').innerHTML = r.hits.map(h => {
-    // Ver.3: 表示する項目はApps Script側（SHOW）で決める
-    const vals = h.vals || [
-      { label: '差額(T)', text: yen(h.t) }, { label: '評価(W)', text: h.w || '-' }, { label: 'GEM RATE', text: pct(h.gem) }
-    ];
-    return `
+  showCards(r.hits, r.calc);
+}
+function cardHtml(h, calc) {
+  // Ver.3: 表示する項目はApps Script側（SHOW）で決める
+  const vals = h.vals || [
+    { label: '差額(T)', text: yen(h.t) }, { label: '評価(W)', text: h.w || '-' }, { label: 'GEM RATE', text: pct(h.gem) }
+  ];
+  return `
     <div class="card">
       <div class="nm">${esc(h.name)} <small style="color:#888">No.${esc(h.no)}</small></div>
       <div class="vals">${vals.map(x => `<div class="v"><small>${esc(x.label)}</small><b>${esc(x.text)}</b></div>`).join('')}</div>
       ${snUrl(h.url) ? `<a class="sn" href="${esc(snUrl(h.url))}" target="_blank" rel="noopener noreferrer">スニダンで最新を見る ↗</a>` : ''}
       ${h.day ? `<div class="day">調査日 ${esc(h.day)} の数字</div>` : ''}
-      ${calcHtml(r.calc)}
+      ${calcHtml(calc)}
     </div>`;
-  }).join('');
-  if (!r.hits.length) calcAlone(r.calc);   // 見つからなかったときも計算の欄だけは出す
+}
+function showCards(hits, calc) {
+  $('res').innerHTML = hits.map(h => cardHtml(h, calc)).join('');
+  if (!hits.length) calcAlone(calc);   // 見つからなかったときも計算の欄だけは出す
   document.querySelectorAll('#res .calc').forEach(calcRun);
 }
+// Ver.8: 名前で探したときの候補の一覧（押すとそのカードを開く。サーバーには聞きに行かない）
+function showList() {
+  const r = lastR;
+  st.textContent = r.total > r.hits.length
+    ? r.total + '件あるので、上から' + r.hits.length + '件だけ出しています。もう少し詳しく入れてね（例: ピカチュウ SAR）'
+    : '名前で ' + r.hits.length + '件（押すと開く）';
+  $('res').innerHTML = '<div class="list">' + r.hits.map((h, i) => `
+    <div class="li" data-i="${i}">
+      <div class="n">${esc(h.name)}<small>${esc(h.pack || '')}</small></div>
+      <div class="p">${esc(h.psaMin || '-')}<small>PSA10最安</small></div>
+    </div>`).join('') + '</div>';
+}
+$('res').addEventListener('click', e => {
+  const li = e.target.closest('.li');
+  if (li && lastR) {
+    const h = lastR.hits[Number(li.dataset.i)];
+    st.innerHTML = '<span class="back">← 一覧に戻る</span>';
+    showCards([h], lastR.calc);
+    window.scrollTo(0, $('st').getBoundingClientRect().top + window.scrollY - 8);
+  }
+});
+st.addEventListener('click', e => { if (e.target.closest('.back') && lastR) showList(); });   // 「← 一覧に戻る」
 // 読み取る前・見つからなかったときに出す、計算の欄だけのカード
 function calcAlone(c) {
   $('res').innerHTML = `<div class="card">${calcHtml(c)}</div>`;
