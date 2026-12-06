@@ -60,7 +60,7 @@
 <body>
 <!-- カード読み取り（外置き版）Ver.7 2026/12/06 くろちゃん作成
      Ver.7: 結果のカードに「利益計算」。購入価格・PSA10売値（空でOK）・鑑定レベル（最初はプライオリティ）→ 予定納期・鑑定費・送料+手数料2,750・
-            コスト合計（購入＋鑑定費＋送料手数料）・利益（売値−合計）・利益率（利益÷購入価格）。鑑定レベルの表は Apps Script の CALC（無ければページの中の値）
+            コスト合計（購入＋鑑定費＋送料手数料）・利益（売値−合計）・回収率（売値÷合計×100。12/06 利益率から変更）。鑑定レベルの表は Apps Script の CALC（無ければページの中の値）
             開いたとき・見つからなかったときも、計算の欄だけのカードを出す
      Ver.6: 手入力の欄を「カメラ開始」の下へ。結果のカードに「スニダンで最新を見る」ボタン（調査表E列のURLを新しいタブで開く）と調査日（F列）
             ※Apps Script 側も 12/06 版（結果に url・day を入れる）が必要。古い Apps Script だとボタンと調査日が出ないだけで、ほかは動く
@@ -328,7 +328,7 @@ function calcHtml(c) {
         <hr>
         <div class="cr"><span class="lb">コスト合計</span><span class="out cG"></span></div>
         <div class="cr"><span class="lb">利益</span><span class="out big cH"></span></div>
-        <div class="cr"><span class="lb">利益率</span><span class="out big cI"></span></div>
+        <div class="cr"><span class="lb">回収率</span><span class="out big cI"></span></div>
       </div>`;
 }
 function numIn(s) { s = String(s || '').replace(/[,，¥￥円\s]/g, ''); if (s === '') return null; const n = Number(s); return isFinite(n) ? n : null; }
@@ -343,7 +343,8 @@ function calcRun(box) {
   const G = a == null ? null : a + fee + cost, H = (G == null || b == null) ? null : b - G;
   q('.cG').textContent = G == null ? '-' : yen(G);
   q('.cH').textContent = H == null ? '-' : (H < 0 ? '-¥' + Math.round(-H).toLocaleString() : yen(H));
-  q('.cI').textContent = (H == null || !(a > 0)) ? '-' : (H / a * 100).toFixed(1) + '%';
+  // 回収率 ＝ PSA10売値 ÷ コスト合計 × 100（100%より上なら黒字、下なら赤字）
+  q('.cI').textContent = (H == null || !(G > 0)) ? '-' : (b / G * 100).toFixed(1) + '%';
   q('.cH').classList.toggle('minus', H != null && H < 0);
   q('.cI').classList.toggle('minus', H != null && H < 0);
 }
