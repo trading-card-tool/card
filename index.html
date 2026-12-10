@@ -63,12 +63,38 @@
   details { margin: 8px 12px; color: #888; font-size: 12px; }
   details input { width: 100%; box-sizing: border-box; font-size: 14px; padding: 8px; margin: 4px 0; border-radius: 6px; border: 0; }
   details button { font-size: 14px; padding: 8px; margin-top: 4px; background: #555; }
+  /* Ver.9: 「調べる／所持に入れる」の切りかえ・写真から読む・所持カードの登録 */
+  .mode { display: flex; background: #000; }
+  .mode span { flex: 1; text-align: center; padding: 10px 0; font-size: 15px; color: #888; border-bottom: 3px solid #222; cursor: pointer; }
+  .mode span.on { color: #4cf; border-bottom-color: #4cf; font-weight: bold; }
+  body.own .mode span.on { color: #fc6; border-bottom-color: #fc6; }
+  button.pick { background: #555; font-size: 15px; padding: 10px; }
+  body.own button#shot:not(:disabled) { background: #c80; }
+  .own-only { display: none; } body.own .own-only { display: block; }
+  .seg { display: flex; gap: 4px; flex: 1; }
+  .seg span { flex: 1; text-align: center; padding: 8px 0; border-radius: 8px; background: #333; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .seg span.on { background: #4cf; color: #000; font-weight: bold; }
+  .ownf .tt { font-size: 15px; margin-bottom: 2px; }
+  .ownf .pk { font-size: 12px; color: #888; margin-bottom: 6px; }
+  .oc { margin-top: 4px; padding: 6px 10px; background: #1a1a1a; border: 1px solid #444; border-radius: 10px; }
+  button.add { width: 100%; margin-top: 10px; background: #c80; }
+  .rec { margin: 8px 12px; background: #1a1a1a; border: 1px solid #333; border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+  .rec .h { color: #aaa; margin-bottom: 4px; }
+  .rec .it { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid #2a2a2a; }
+  .rec .it .n { flex: 1; min-width: 0; }
+  .rec .it .n small { display: block; color: #888; font-size: 11px; }
+  .rec .it button { flex: 0 0 auto; font-size: 12px; padding: 6px 10px; background: #533; }
   pre { white-space: pre-wrap; }
   img { width: 100%; }
 </style>
 </head>
 <body>
-<!-- カード読み取り（外置き版）Ver.8 2026/12/06 くろちゃん作成
+<!-- カード読み取り（外置き版）Ver.9 2026/12/10 くろちゃん作成
+     Ver.9: 上に「調べる／所持に入れる」の切りかえ（選んだ方をこのブラウザに覚える）
+            「所持に入れる」：読み取り・手入力・写真で、カードリスト（ドライブの「カードリスト」）を探す → 候補を選ぶ →
+            状態・買った値段・買った日・買った所・メモを入れて「入れる」→ ドライブの「所持カード_アプリ」に1行。最近入れた10件と「取り消す」
+            「📷 写真・スクショから読む」：iPhone の写真から1枚選んで読む（その場で撮らないのでシャッター音なし）。どちらのモードでも使える
+            ※Apps Script 側も 12/10 版（oread・osearch・oadd・olist・odel）が必要
      Ver.8: 手入力に名前を入れると名前で探す（Apps Script 側）。2件以上なら一覧（名前・パック・PSA10最安、最大10件）→ 押すと開く・「← 一覧に戻る」。Enter でも探す
      Ver.7: 結果のカードに「利益計算」。購入価格・PSA10売値（空でOK）・鑑定レベル（最初はプライオリティ）→ 予定納期・鑑定費・送料+手数料2,750・
             コスト合計（購入＋鑑定費＋送料手数料）・利益（売値−合計）・回収率（売値÷合計×100。12/06 利益率から変更）。鑑定レベルの表は Apps Script の CALC（無ければページの中の値）
@@ -81,6 +107,7 @@
      Ver.3: 表示する項目はApps Script側の SHOW で決める（このページは触らなくていい）
      このファイルには、アプリのURL・合言葉・データは入っていない。
      URLと合言葉は、このiPhoneのブラウザの中（localStorage）にだけ保存する。 -->
+<div class="mode" id="mode"><span data-m="look">調べる</span><span data-m="own">所持に入れる</span></div>
 <div id="wrap">
   <video id="v" autoplay playsinline muted></video>
   <img id="still" alt="">
@@ -98,9 +125,12 @@
   <input id="q" placeholder="M6a 142/103 か ルギア" enterkeyhint="search">
   <button id="go">探す</button>
 </div>
+<div class="row"><button id="pick" class="pick">📷 写真・スクショから読む</button></div>
+<input type="file" id="file" accept="image/*" style="display:none">
 <div id="st"></div>
 <div id="key"></div>
 <div id="res"></div>
+<div id="recent" class="own-only"></div>
 <details id="setBox"><summary>設定（アプリのURLと合言葉）</summary>
   <input id="cfgU" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
   <input id="cfgK" placeholder="合言葉" autocomplete="off">
@@ -257,12 +287,128 @@ async function grab() {
 let busy = false, grabbing = false;
 async function run(a, d) {
   if (busy) return;
-  busy = true; $('shot').disabled = true;
+  busy = true; $('shot').disabled = true; $('pick').disabled = true;
   st.textContent = '探し中…'; $('key').textContent = ''; $('res').innerHTML = '';
-  try { show(await call(a, d)); }
-  catch (e) { st.textContent = '×エラー: ' + e.message; calcAlone(); }
-  busy = false; $('shot').disabled = !v.srcObject;
+  const own = mode === 'own';
+  if (own) a = a === 'read' ? 'oread' : 'osearch';     // Ver.9: 所持に入れるときはカードリストで探す
+  try { const r = await call(a, d); own ? showOwn(r) : show(r); }
+  catch (e) { st.textContent = '×エラー: ' + e.message; if (!own) calcAlone(); }
+  busy = false; $('shot').disabled = !v.srcObject; $('pick').disabled = false;
 }
+
+// ---- Ver.9: 「調べる／所持に入れる」の切りかえ（このブラウザに覚える） ----
+const MS = 'kuro_card_mode';
+let mode = 'look';
+try { mode = localStorage.getItem(MS) === 'own' ? 'own' : 'look'; } catch (e) {}
+function setMode(m, first) {
+  mode = m; try { localStorage.setItem(MS, m); } catch (e) {}
+  document.body.classList.toggle('own', m === 'own');
+  document.querySelectorAll('#mode span').forEach(s => s.classList.toggle('on', s.dataset.m === m));
+  $('key').textContent = ''; lastR = null;
+  if (m === 'own') {
+    $('res').innerHTML = ''; if (getCfg().u) st.textContent = '所持に入れる：番号を読むか、写真・名前で探してね';
+    loadRecent();
+  } else { calcAlone(); if (!first && getCfg().u) st.textContent = v.srcObject ? '○カメラOK' : '「カメラ開始」を押してね'; }
+}
+$('mode').onclick = e => { const m = e.target.dataset.m; if (m && m !== mode && !busy) setMode(m); };
+
+// ---- Ver.9: 写真・スクショから読む（写真を選ぶだけなのでシャッター音なし） ----
+$('pick').onclick = () => { if (!busy) $('file').click(); };
+$('file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const img = await new Promise((ok, ng) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ng(new Error('画像を開けなかった')); i.src = URL.createObjectURL(f); });
+    const k = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight));   // 大きすぎる写真は小さくして送る
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(img.src);
+    const u = c.toDataURL('image/jpeg', 0.9);
+    $('pv').src = u;
+    await run('read', u);
+  } catch (err) { st.textContent = '×' + err.message; }
+};
+
+// ---- Ver.9: 所持に入れる ----
+function showOwn(r) {
+  lastR = r;
+  $('raw').textContent = r.text || '（文字なし）';
+  $('key').textContent = r.mode === 'name' ? '名前で探した: ' + r.text.trim()
+    : '読めた番号: ' + (r.key.set || '（略称?）') + ' ' + (r.key.num || '（番号読めず）');
+  const tm = r.ms ? (r.ms / 1000).toFixed(1) + '秒 ／ ' : '';
+  if (!r.hits.length) { st.textContent = tm + 'カードリストに見つからなかった。番号か名前を入れて「探す」でもやってみてね'; $('res').innerHTML = ''; return; }
+  if (r.hits.length === 1) { st.textContent = tm + '1件'; ownForm(r.hits[0]); return; }
+  st.textContent = tm + (r.total > r.hits.length ? r.total + '件あるので上から' + r.hits.length + '件。もう少し詳しく入れてね' : r.hits.length + '件の候補（押して選ぶ）');
+  ownList();
+}
+function ownList() {
+  $('res').innerHTML = '<div class="list">' + lastR.hits.map((h, i) => `
+    <div class="li" data-o="${i}"><div class="n">${esc(h.name)}<small>${esc(h.pack || '')}</small></div></div>`).join('') + '</div>';
+}
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
+let ownCard = null;
+function ownForm(h) {
+  ownCard = h;
+  const seg = (cls, arr, on) => `<div class="seg ${cls}">${arr.map(x => `<span data-v="${esc(x)}"${x === on ? ' class="on"' : ''}>${esc(x)}</span>`).join('')}</div>`;
+  $('res').innerHTML = `
+    <div class="card ownf">
+      ${lastR && lastR.hits.length > 1 ? '<div class="back" id="oBack" style="margin-bottom:6px">← 候補に戻る</div>' : ''}
+      <div class="tt">${esc(h.name)}</div><div class="pk">${esc(h.pack || '')}</div>
+      <div class="oc">
+        <div class="cr"><span class="lb">状態</span>${seg('oSt', ['素体', '鑑定中', 'PSA10', 'PSA9以下'], '素体')}</div>
+        <div class="cr"><span class="lb">買った値段</span><input id="oPrice" inputmode="numeric" placeholder="円"></div>
+        <div class="cr"><span class="lb">買った日</span><input id="oDay" type="date" value="${today()}"></div>
+        <div class="cr"><span class="lb">買った所</span>${seg('oWhere', ['スニダン', 'お店', 'その他'], 'スニダン')}</div>
+        <div class="cr"><span class="lb">メモ</span><input id="oMemo" placeholder="例 購入品_003"></div>
+      </div>
+      <button class="add" id="oAdd">＋ 所持カードに入れる</button>
+      ${snUrl(h.url) ? `<a class="sn" href="${esc(snUrl(h.url))}" target="_blank" rel="noopener noreferrer">スニダンで見る ↗</a>` : ''}
+    </div>`;
+}
+$('res').addEventListener('click', async e => {
+  if (mode !== 'own') return;
+  const li = e.target.closest('.li[data-o]');
+  if (li && lastR) { ownForm(lastR.hits[Number(li.dataset.o)]); return; }
+  if (e.target.id === 'oBack' && lastR) { ownList(); return; }
+  const sp = e.target.closest('.seg span');
+  if (sp) { sp.parentNode.querySelectorAll('span').forEach(s => s.classList.toggle('on', s === sp)); return; }
+  if (e.target.id === 'oAdd' && ownCard && !busy) {
+    const on = c => { const s = $('res').querySelector('.' + c + ' .on'); return s ? s.dataset.v : ''; };
+    const d = { chara: ownCard.chara, name: ownCard.name, pack: ownCard.pack, url: ownCard.url,
+                st: on('oSt'), price: $('oPrice').value, day: $('oDay').value, where: on('oWhere'), memo: $('oMemo').value };
+    if (numIn(d.price) == null && !confirm('買った値段が空っぽだけど入れる？')) return;
+    busy = true; e.target.disabled = true; e.target.textContent = '入れています…';
+    try {
+      const r = await call('oadd', d);
+      st.textContent = '○入れたよ（No.' + r.id + '）: ' + r.name;
+      $('res').innerHTML = ''; ownCard = null; drawRecent(r.list);
+    } catch (err) { st.textContent = '×入れられなかった: ' + err.message; e.target.disabled = false; e.target.textContent = '＋ 所持カードに入れる'; }
+    busy = false;
+  }
+});
+$('res').addEventListener('focusout', e => {
+  if (e.target.id !== 'oPrice') return;
+  const n = numIn(e.target.value); if (n != null) e.target.value = Math.round(n).toLocaleString();
+});
+async function loadRecent() {
+  const c = getCfg(); if (!c.u || !c.k) return;
+  try { drawRecent((await call('olist', '')).list); } catch (e) { $('recent').innerHTML = ''; }
+}
+function drawRecent(list) {
+  if (!list || !list.length) { $('recent').innerHTML = ''; return; }
+  $('recent').innerHTML = '<div class="rec"><div class="h">最近入れたカード（まちがえたら「取り消す」）</div>' + list.map(x => `
+    <div class="it"><div class="n">No.${esc(x.id)} ${esc(x.name)}<small>${esc(x.st)}・${x.price === '' ? '値段なし' : esc(yen(x.price))}・買った日 ${esc(x.day || '-')}（入れたのは ${esc(x.at)}）</small></div>
+    <button data-del="${esc(x.id)}">取り消す</button></div>`).join('') + '</div>';
+}
+$('recent').addEventListener('click', async e => {
+  const id = e.target.dataset.del; if (!id || busy) return;
+  if (!confirm('No.' + id + ' を取り消す？\n（Excel にもう取り込んだあとなら、Excel の行は自分で消してね）')) return;
+  busy = true;
+  try { const r = await call('odel', id); st.textContent = '○No.' + id + ' を取り消したよ'; drawRecent(r.list); }
+  catch (err) { st.textContent = '×取り消せなかった: ' + err.message; }
+  busy = false;
+});
 
 $('shot').onclick = async () => {
   if (!v.srcObject || busy || grabbing) return;
@@ -331,6 +477,7 @@ function showList() {
     </div>`).join('') + '</div>';
 }
 $('res').addEventListener('click', e => {
+  if (mode === 'own') return;   // Ver.9: 所持に入れるときの一覧は下の別の処理
   const li = e.target.closest('.li');
   if (li && lastR) {
     const h = lastR.hits[Number(li.dataset.i)];
@@ -412,6 +559,7 @@ function pct(x) {
   const n = Number(x);
   return (n <= 1 ? n * 100 : n).toFixed(1) + '%';
 }
+setMode(mode, true);   // Ver.9: 前に選んだモードで始める（いちばん最後に呼ぶ）
 </script>
 </body>
 </html>
