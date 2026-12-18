@@ -531,9 +531,9 @@ function calcAlone(c) {
 // ---- Ver.7: 利益計算（鑑定レベルと送料+手数料は Apps Script の CALC から。古い Apps Script のときは下の値） ----
 const CALC_DEF = {
   grades: [
-    { name: 'バリュー',       days: '100営業日(約5カ月)', fee: 4980 },
-    { name: 'スタンダード',   days: '80営業日(約4カ月)',  fee: 9980 },
-    { name: 'プライオリティ', days: '60営業日(約3カ月)',  fee: 11980, first: true },
+    { name: 'バリュー',       days: '75営業日(約15週間)', fee: 4980 },
+    { name: 'スタンダード',   days: '60営業日(約12週間)',  fee: 9980 },
+    { name: 'プライオリティ', days: '45営業日(約9週間)',  fee: 11980, first: true },
     { name: 'エクスプレス',   days: '25営業日(約5週間)',  fee: 29980 },
   ],
   cost: 2750,
