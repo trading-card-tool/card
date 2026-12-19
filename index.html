@@ -89,7 +89,8 @@
 </style>
 </head>
 <body>
-<!-- カード読み取り（外置き版）Ver.10 2026/12/11 くろちゃん作成
+<!-- カード読み取り（外置き版）Ver.11 2026/12/19 くろちゃん作成
+     Ver.11: 結果のマスに色（fg=字、bg=マス）を付けられるように。条件は Apps Script 側の SHOW の color で決める（古い Apps Script なら今までどおりの色）
      Ver.10: 「読み取る」で拡大されてしまう件。止めて見せるのを写真をかぶせるのをやめて映像の一時停止に。
             切り取りは createImageBitmap で実際の映像の大きさを確かめて、videoWidth とちがえば合わせる。
             確認用に「撮った映像の全体＋切り取った所の赤い枠」と数字（映像・カメラ設定・ズーム・枠）を出す
@@ -480,6 +481,12 @@ function show(r) {
     (r.hits.length === 0 ? '見つからなかった' : r.hits.length === 1 ? '1件' : r.hits.length + '件の候補');
   showCards(r.hits, r.calc);
 }
+// Ver.11: 1マス分。色は「#」と英数字6けたの形のときだけ使う
+function valHtml(x) {
+  const ok = c => /^#[0-9a-f]{6}$/i.test(c || '');
+  const fg = ok(x.fg) ? `color:${x.fg}` : '', bg = ok(x.bg) ? `background:${x.bg}` : '';
+  return `<div class="v" style="${bg}"><small style="${bg ? fg : ''}">${esc(x.label)}</small><b style="${fg}">${esc(x.text)}</b></div>`;
+}
 function cardHtml(h, calc) {
   // Ver.3: 表示する項目はApps Script側（SHOW）で決める
   const vals = h.vals || [
@@ -488,7 +495,7 @@ function cardHtml(h, calc) {
   return `
     <div class="card">
       <div class="nm">${esc(h.name)} <small style="color:#888">No.${esc(h.no)}</small></div>
-      <div class="vals">${vals.map(x => `<div class="v"><small>${esc(x.label)}</small><b>${esc(x.text)}</b></div>`).join('')}</div>
+      <div class="vals">${vals.map(valHtml).join('')}</div>
       ${snUrl(h.url) ? `<a class="sn" href="${esc(snUrl(h.url))}" target="_blank" rel="noopener noreferrer">スニダンで最新を見る ↗</a>` : ''}
       ${h.day ? `<div class="day">調査日 ${esc(h.day)} の数字</div>` : ''}
       ${calcHtml(calc)}
