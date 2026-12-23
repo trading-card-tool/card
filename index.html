@@ -92,7 +92,12 @@
   .chips button { flex: 0 0 auto; font-size: 14px; padding: 8px 11px; background: #333; border-radius: 8px; }
   .chips button.on { background: #4cf; color: #000; font-weight: bold; }
   #sq { width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px; border-radius: 8px; border: 0; margin-bottom: 8px; }
-  #sCnt { font-size: 13px; color: #aaa; margin-bottom: 8px; }
+  .pg { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px; color: #aaa; }
+  .pg span { flex: 1; text-align: center; }
+  .pg button { flex: 0 0 auto; font-size: 15px; padding: 9px 16px; background: #46a; }
+  .pg button:disabled { background: #2a2a2a; color: #666; }
+  #sPg2 { margin: 10px 0; }
+  #sAll { display: none; width: 100%; font-size: 14px; padding: 11px; background: #333; }
   .sg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .sg button { font-size: 12px; padding: 4px; background: #222; text-align: center; min-width: 0; }
   .sg button.pass { opacity: .6; }
@@ -113,7 +118,9 @@
 </style>
 </head>
 <body>
-<!-- カード読み取り（外置き版）Ver.12 2026/12/23 くろちゃん作成
+<!-- カード読み取り（外置き版）Ver.13 2026/12/23 くろちゃん作成
+     Ver.13: 「お店で探す」を12枚ずつのページに（1ページの枚数は S_PER）。絵は、見ているページと次のページの分だけ読む。左右になぞってもページが変わる。
+            「絵を全部スマホに入れておく」を押したときだけ、残りも全部読む（電波の弱いお店用）
      Ver.12: 3つ目の「お店で探す」。調査表（ドライブ）から、お店で探すカードを絵で並べて「◯円まで」を出す。弾・色・評価S・キャラ名でしぼる。
             押すと大きい絵・利益・お店の値段を入れて計算。条件は Apps Script 側の SHOP で決める（12/23 版の Apps Script が必要）。
             一度見たリストと絵はこのブラウザに覚えるので、電波が弱いお店でも前の内容が見られる
@@ -165,8 +172,10 @@
   <div class="chips" id="sSet"></div>
   <div class="chips" id="sCol"></div>
   <input id="sq" placeholder="キャラ名（例 ピカチュウ）" enterkeyhint="search">
-  <div id="sCnt"></div>
+  <div class="pg" id="sPg1"></div>
   <div class="sg" id="sGr"></div>
+  <div class="pg" id="sPg2"></div>
+  <button id="sAll"></button>
 </div>
 <div id="sDt"></div>
 <div id="recent" class="own-only"></div>
@@ -650,7 +659,9 @@ const SL = 'kuro_card_shop';                                  // 前に見たリ
 const S_ORDER = ['30th', 'M', 'SV', 'S', 'SM', 'XY', 'BW', 'L', 'DP', 'PCG', 'CP', '旧裏', 'プロモ', 'その他'];
 const S_COL = { '草': '#97c459', '炎': '#f0997b', '水': '#85b7eb', '雷': '#fac775', '超': '#afa9ec', '闘': '#c98a5a', '悪': '#7d8799',
                 '鋼': '#b3b3b3', '竜': '#c9b45a', '妖': '#ed93b1', '無': '#d8d8d8', 'トレーナー': '#5dcaa5' };
-let shop = null, sf = { set: '', col: '', s: false }, sImg = new Map(), sBusy = false, sNg = new Set();
+let shop = null, sf = { set: '', col: '', s: false }, sImg = new Map(), sNg = new Set();
+const S_PER = 12;                                            // 1ページの枚数（3列×4段）
+let sPage = 0;
 
 // 絵を覚えておく場所（使えないブラウザなら、開いている間だけ覚える）
 let sDb = null;
@@ -683,6 +694,7 @@ let sFirst = true;
 async function shopOpen() {
   if (!shop) { try { shop = JSON.parse(localStorage.getItem(SL) || 'null'); } catch (e) { shop = null; } }
   if (sFirst) { sFirst = false; await dbAll(); }
+  sFail = 0;
   if (mode !== 'shop') return;
   shopDraw();
   const c = getCfg(); if (!c.u || !c.k) return;
@@ -692,7 +704,7 @@ async function shopOpen() {
     shop = { list: r.list, rule: r.rule, at: r.at };
     try { localStorage.setItem(SL, JSON.stringify(shop)); } catch (e) {}
     if (mode !== 'shop') return;
-    st.textContent = '○' + r.at + ' のリスト'; shopDraw(); shopImgs();
+    st.textContent = '○' + r.at + ' のリスト'; sNg.clear(); shopDraw();
   } catch (e) {
     if (mode !== 'shop') return;
     st.textContent = /不明な命令/.test(e.message) ? '×Apps Script がまだ前の版だよ。12/23 の版に入れ替えてね'
@@ -715,7 +727,7 @@ function sPic(h) {
     `${u && /^data:image\/[a-z]+;base64,[A-Za-z0-9+\/=]+$/.test(u) ? `<img src="${u}" alt="">` : ''}${h.u === 'S' ? '<i>S</i>' : ''}</div>`;
 }
 function shopDraw() {
-  if (!shop) { ['sSet', 'sCol', 'sCnt', 'sGr'].forEach(i => $(i).innerHTML = ''); return; }
+  if (!shop) { ['sSet', 'sCol', 'sPg1', 'sPg2', 'sGr'].forEach(i => $(i).innerHTML = ''); return; }
   const has = k => new Set(shop.list.map(h => h[k]).filter(x => x));
   const sets = has('set'), cols = has('col');
   if (sf.set && !sets.has(sf.set)) sf.set = '';
@@ -730,41 +742,77 @@ let sNow = [];
 function shopGrid() {
   if (!shop) return;
   sNow = shopHits();
-  $('sCnt').textContent = sNow.length ? sNow.length + '枚（今の平均に近い値段でも買える順）' : '合うカードが無いよ';
-  $('sGr').innerHTML = sNow.map((h, i) => `<button data-i="${i}"${h.kind === 'pass' ? ' class="pass"' : ''}>${sPic(h)}` +
+  const max = Math.max(1, Math.ceil(sNow.length / S_PER));
+  sPage = Math.min(Math.max(sPage, 0), max - 1);
+  const from = sPage * S_PER, now = sNow.slice(from, from + S_PER);
+  const text = now.length ? `${sNow.length}枚中 ${from + 1}〜${from + now.length}<br>${sPage + 1} / ${max} ページ` : '合うカードが無いよ';
+  ['sPg1', 'sPg2'].forEach(i => $(i).innerHTML = max < 2 ? `<span>${text}</span>`
+    : `<button data-g="-1"${sPage ? '' : ' disabled'}>← 前</button><span>${text}</span><button data-g="1"${sPage < max - 1 ? '' : ' disabled'}>次 →</button>`);
+  $('sGr').innerHTML = now.map((h, i) => `<button data-i="${from + i}"${h.kind === 'pass' ? ' class="pass"' : ''}>${sPic(h)}` +
     `<span class="lm${h.kind === 'pass' || h.kind === 'noprice' ? ' g' : ''}">${esc(sLim(h))}</span></button>`).join('');
+  shopImgs();
 }
+function shopGo(d) {
+  const max = Math.ceil(sNow.length / S_PER), p = sPage + d;
+  if (p < 0 || p >= max) return;
+  sPage = p; shopGrid();
+  window.scrollTo(0, $('sGr').getBoundingClientRect().top + window.scrollY - 4);   // カードが上から見えるように
+}
+// 左になぞると次、右になぞると前（たてに動かしたときは何もしない）
+let sTx = null;
+$('sGr').addEventListener('touchstart', e => { const p = e.touches[0]; sTx = e.touches.length === 1 ? [p.clientX, p.clientY] : null; }, { passive: true });
+$('sGr').addEventListener('touchend', e => {
+  if (!sTx) return;
+  const p = e.changedTouches[0], x = p.clientX - sTx[0], y = p.clientY - sTx[1]; sTx = null;
+  if (Math.abs(x) > 60 && Math.abs(x) > Math.abs(y) * 2) shopGo(x < 0 ? 1 : -1);
+}, { passive: true });
 $('shop').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.g) { shopGo(Number(b.dataset.g)); return; }
+  if (b.id === 'sAll') { sWant = true; sFail = 0; shopImgs(); return; }
   if (b.dataset.k === 's') sf.s = !sf.s;
   else if (b.dataset.k) sf[b.dataset.k] = b.dataset.v;
   else { shopDetail(sNow[Number(b.dataset.i)]); return; }
-  shopDraw();
+  sPage = 0; shopDraw();
 });
-$('sq').addEventListener('input', shopGrid);
+$('sq').addEventListener('input', () => { sPage = 0; shopGrid(); });
 $('sq').addEventListener('keydown', e => { if (e.key === 'Enter') $('sq').blur(); });
 
-// 絵を10枚ずつもらう（今しぼっているカードを先に）。もらった絵は覚えるので次からは読みに行かない
-async function shopImgs() {
-  if (sBusy) return; sBusy = true;
-  let fail = 0;
-  while (mode === 'shop' && shop) {
-    const need = h => h.img && !sImg.has(h.id) && !sNg.has(h.id);
-    const all = shop.list.filter(need); if (!all.length) break;
-    const ids = [...new Set(sNow.filter(need).concat(all).map(h => h.id))].slice(0, 10);
-    st.textContent = '絵を読んでいるよ…あと' + all.length + '枚（このまま見ていてOK）';
-    try {
-      const r = await call('simg', ids);
-      ids.forEach(id => { if (r.imgs[id]) sImg.set(id, r.imgs[id]); else sNg.add(id); });
-      dbPut(r.imgs); fail = 0;
-      document.querySelectorAll('.sim[data-p]').forEach(x => {
-        const u = r.imgs[x.dataset.p]; if (!u || x.querySelector('img')) return;
-        const m = document.createElement('img'); m.alt = ''; m.src = u; x.insertBefore(m, x.querySelector('i'));
-      });
-    } catch (e) { if (++fail >= 3) { st.textContent = '△絵を途中までしか読めなかった。もう一度「お店で探す」を開くと続きから読むよ'; sBusy = false; return; } await wait(2000); }
+// 絵をもらう：見ているページ → 次のページ →（「全部入れておく」を押したときだけ）残り全部。
+// 6枚ずつ、同時に4つまで。もらった絵は覚えるので次からは読みに行かない
+const sGet = new Set();                                       // 今もらっている途中の番号
+let sRun = 0, sFail = 0, sWant = false;
+function shopImgs() {
+  if (!shop) return;
+  const c = getCfg(), need = h => h.img && !sImg.has(h.id) && !sNg.has(h.id);
+  const left = shop.list.filter(need).length;
+  $('sAll').style.display = left ? 'block' : 'none';
+  $('sAll').textContent = sWant ? '絵をスマホに入れているよ…あと' + left + '枚' : '📥 絵を全部スマホに入れておく（あと' + left + '枚）';
+  if (!left) sWant = false;
+  if (mode !== 'shop' || !c.u || !c.k) return;
+  while (sRun < 4 && sFail < 3) {
+    const a = sPage * S_PER;
+    const ids = [...new Set([...sNow.slice(a, a + S_PER * 2), ...(sWant ? shop.list : [])].filter(h => need(h) && !sGet.has(h.id)).map(h => h.id))].slice(0, 6);
+    if (!ids.length) break;
+    shopGet(ids);
   }
-  sBusy = false;
-  if (mode === 'shop' && shop) st.textContent = '○' + shop.at + ' のリスト';
+}
+async function shopGet(ids) {
+  sRun++; ids.forEach(x => sGet.add(x));
+  try {
+    const r = await call('simg', ids);
+    ids.forEach(id => { if (r.imgs[id]) sImg.set(id, r.imgs[id]); else sNg.add(id); });
+    dbPut(r.imgs); sFail = 0;
+    document.querySelectorAll('.sim[data-p]').forEach(x => {
+      const u = r.imgs[x.dataset.p]; if (!u || x.querySelector('img')) return;
+      const m = document.createElement('img'); m.alt = ''; m.src = u; x.insertBefore(m, x.querySelector('i'));
+    });
+  } catch (e) {
+    if (++sFail >= 3) { sWant = false; if (mode === 'shop') st.textContent = '△絵を読めなかった。電波のいい所で「お店で探す」を開き直してね'; }
+    await wait(1500);
+  }
+  ids.forEach(x => sGet.delete(x)); sRun--;
+  shopImgs();
 }
 
 // 押したカードの詳しい画面（「戻る」でも閉じる）
